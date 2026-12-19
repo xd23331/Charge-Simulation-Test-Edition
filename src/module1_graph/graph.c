@@ -11,7 +11,7 @@ typedef struct {
 
 /* Dijkstra 使用的简单二叉最小堆。 */
 typedef struct {
-    MinHeapItem items[MAX_GRAPH_NODES * MAX_GRAPH_NODES];
+    MinHeapItem items[10000];
     int size;
 } MinHeap;
 
@@ -29,7 +29,7 @@ static int heap_push(MinHeap *heap, int node_index, double distance)
     int index;
     int parent;
 
-    if (heap->size >= MAX_GRAPH_NODES * MAX_GRAPH_NODES) {
+    if (heap->size >= 10000) {
         return -1;
     }
 
@@ -194,12 +194,14 @@ void graph_init(Graph *graph)
     }
 }
 
-/* 添加一个道路节点，成功返回0。 */
-int graph_add_node(Graph *graph, int id, double x, double y)
+/* 添加指定类型的图节点，成功返回0。 */
+int graph_add_typed_node(Graph *graph, int id, double x, double y,
+                         GraphNodeType type)
 {
     GraphNode *node;
 
-    if (graph == NULL || id < 0 || graph_find_node(graph, id) >= 0) {
+    if (graph == NULL || id < 0 || graph_find_node(graph, id) >= 0 ||
+        type < GRAPH_NODE_JUNCTION || type > GRAPH_NODE_STATION_POINT) {
         return -1;
     }
     if (graph->node_count >= MAX_GRAPH_NODES) {
@@ -210,8 +212,15 @@ int graph_add_node(Graph *graph, int id, double x, double y)
     node->id = id;
     node->x = x;
     node->y = y;
+    node->type = type;
     node->edges = NULL;
     return 0;
+}
+
+/* 添加普通道路路口，保留原有接口供简单调用。 */
+int graph_add_node(Graph *graph, int id, double x, double y)
+{
+    return graph_add_typed_node(graph, id, x, y, GRAPH_NODE_JUNCTION);
 }
 
 /* 修改道路节点的绘图坐标。 */
@@ -259,15 +268,17 @@ int graph_remove_node(Graph *graph, int id)
     return 0;
 }
 
-/* 添加一条单向道路，成功返回0。 */
-int graph_add_edge(Graph *graph, int from_id, int to_id,
-                   double distance_km, double travel_minutes)
+/* 添加一条带道路等级的单向道路，成功返回0。 */
+int graph_add_typed_edge(Graph *graph, int from_id, int to_id,
+                         double distance_km, double travel_minutes,
+                         RoadLevel level)
 {
     int from;
     int to;
     Edge *edge;
 
-    if (graph == NULL || distance_km <= 0.0 || travel_minutes <= 0.0) {
+    if (graph == NULL || distance_km <= 0.0 || travel_minutes <= 0.0 ||
+        level < ROAD_LOCAL || level > ROAD_ACCESS) {
         return -1;
     }
 
@@ -284,9 +295,18 @@ int graph_add_edge(Graph *graph, int from_id, int to_id,
     edge->to_index = to;
     edge->distance_km = distance_km;
     edge->travel_minutes = travel_minutes;
+    edge->level = level;
     edge->next = graph->nodes[from].edges;
     graph->nodes[from].edges = edge;
     return 0;
+}
+
+/* 添加普通支路，保留原有简单接口。 */
+int graph_add_edge(Graph *graph, int from_id, int to_id,
+                   double distance_km, double travel_minutes)
+{
+    return graph_add_typed_edge(graph, from_id, to_id,
+                                distance_km, travel_minutes, ROAD_LOCAL);
 }
 
 /* 修改一条已有道路的距离和通行时间。 */
@@ -364,8 +384,7 @@ int graph_find_node(const Graph *graph, int node_id)
 }
 
 /* 从一个起点执行一次Dijkstra并保存全部节点结果。 */
-int graph_dijkstra_all(const Graph *graph, int start_id,
-                       DijkstraResult *result)
+int graph_dijkstra_all(const Graph *graph, int start_id,DijkstraResult *result)
 {
     int visited[MAX_GRAPH_NODES] = {0};
     MinHeap heap = {{{0}}, 0};
@@ -416,9 +435,7 @@ int graph_dijkstra_all(const Graph *graph, int start_id,
 }
 
 /* 从单源Dijkstra结果中恢复一条终点路径。 */
-int graph_path_from_dijkstra(const Graph *graph,
-                             const DijkstraResult *dijkstra,
-                             int end_id, PathResult *result)
+int graph_path_from_dijkstra(const Graph *graph,const DijkstraResult *dijkstra,int end_id, PathResult *result)
 {
     int end;
 
@@ -440,8 +457,7 @@ int graph_path_from_dijkstra(const Graph *graph,
     if (dijkstra->distances[end] == DBL_MAX) {
         return 0;
     }
-    if (build_path(graph, dijkstra->start_index, end,
-                   dijkstra->previous, result) != 0) {
+    if (build_path(graph, dijkstra->start_index, end,dijkstra->previous, result) != 0) {
         return -1;
     }
     result->reachable = 1;
@@ -450,8 +466,7 @@ int graph_path_from_dijkstra(const Graph *graph,
 }
 
 /* 计算两个节点之间按通行时间最短的路径。 */
-int graph_shortest_path(const Graph *graph, int start_id, int end_id,
-                        PathResult *result)
+int graph_shortest_path(const Graph *graph, int start_id, int end_id,PathResult *result)
 {
     DijkstraResult dijkstra;
 

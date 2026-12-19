@@ -20,9 +20,12 @@ int main(void)
 
     graph_init(&graph);
     entity_init(&store);
-    assert(graph_add_node(&graph, 1, 0, 0) == 0);
-    assert(graph_add_node(&graph, 2, 1, 0) == 0);
-    assert(graph_add_node(&graph, 3, 2, 0) == 0);
+    assert(graph_add_typed_node(&graph, 1, 0, 0,
+                                GRAPH_NODE_VEHICLE_POINT) == 0);
+    assert(graph_add_typed_node(&graph, 2, 1, 0,
+                                GRAPH_NODE_STATION_POINT) == 0);
+    assert(graph_add_typed_node(&graph, 3, 2, 0,
+                                GRAPH_NODE_STATION_POINT) == 0);
     assert(graph_add_edge(&graph, 1, 2, 2, 5) == 0);
     assert(graph_add_edge(&graph, 1, 3, 3, 8) == 0);
     assert(entity_add_station(&store, &graph, 10, 2, "Near") == 0);
@@ -35,7 +38,7 @@ int main(void)
                               20, 90, 60, 2) == 0);
 
     vehicle = entity_find_vehicle(&store, 1);
-    assert(recommend_all(&graph, &store, vehicle, &list) == 0);
+    assert(recommend_all(&graph, &store, vehicle, 0, &list) == 0);
     assert(recommend_best(&list)->station_id == 10);
 
     incoming = entity_find_vehicle(&store, 2);
@@ -49,12 +52,12 @@ int main(void)
     incoming->station_id = 10;
     incoming->state = VEHICLE_TRAVELING;
 
-    assert(recommend_all(&graph, &store, vehicle, &list) == 0);
+    assert(recommend_all(&graph, &store, vehicle, 0, &list) == 0);
     assert(recommend_best(&list)->station_id == 20);
 
     assert(entity_update_vehicle(&store, &graph, 1, 1,
                                  0.1, 80, 60, 1) == 0);
-    assert(recommend_all(&graph, &store, vehicle, &list) == 0);
+    assert(recommend_all(&graph, &store, vehicle, 0, &list) == 0);
     assert(recommend_best(&list) == NULL);
 
     graph_free(&graph);

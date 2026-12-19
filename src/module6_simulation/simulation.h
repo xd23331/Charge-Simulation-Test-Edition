@@ -22,9 +22,6 @@ int simulation_init(Simulation *simulation, Graph *graph,
 int simulation_submit(Simulation *simulation, int vehicle_id,
                       const Recommendation *recommendation);
 
-/* 取消仍在行驶或等待中的充电请求。 */
-int simulation_cancel(Simulation *simulation, int request_id);
-
 /* 把充电桩设为故障，正在充电的车辆重新进入等待队列。 */
 int simulation_break_charger(Simulation *simulation, int charger_id);
 

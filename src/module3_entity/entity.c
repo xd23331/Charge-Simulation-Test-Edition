@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* 计算整数编号所在的哈希桶。 */
+/* 计算整数编号所在的哈希桶，即编号进行哈希映射。 */
 static int hash_index(int key)
 {
     int value = key % HASH_SIZE;
@@ -25,7 +25,7 @@ static void *hash_find(HashNode *const *table, int key)
     return NULL;
 }
 
-/* 向指定哈希表插入一个对象。 */
+/* 向指定哈希表插入一个对象，头插法。 */
 static int hash_add(HashNode **table, int key, void *value)
 {
     int index;
@@ -70,7 +70,7 @@ static void *hash_remove(HashNode **table, int key)
     return NULL;
 }
 
-/* 从编号数组中移除一个编号。 */
+/* 从编号数组中移除一个编号，直接把要删除的编号替换为最后一个编号。 */
 static void remove_id(int *ids, int *count, int id)
 {
     int i;
@@ -84,7 +84,7 @@ static void remove_id(int *ids, int *count, int id)
     }
 }
 
-/* 只释放哈希表中的索引节点。 */
+/* 只释放哈希表中全部的的索引节点。 */
 static void hash_clear(HashNode **table)
 {
     int i;
@@ -116,9 +116,13 @@ int entity_add_vehicle(EntityStore *store, const Graph *graph,
                        double capacity_kwh, int urgency)
 {
     Vehicle *vehicle;
+    int node_index;
+
+    node_index = graph_find_node(graph, node_id);
 
     if (store == NULL || graph == NULL ||
-        graph_find_node(graph, node_id) < 0 ||
+        node_index < 0 ||
+        graph->nodes[node_index].type != GRAPH_NODE_VEHICLE_POINT ||
         store->vehicle_count >= MAX_VEHICLES || id < 0 ||
         battery_percent < 0.0 || battery_percent > 100.0 ||
         target_percent < battery_percent || target_percent > 100.0 ||
@@ -166,8 +170,10 @@ int entity_update_vehicle(EntityStore *store, const Graph *graph,
                           double capacity_kwh, int urgency)
 {
     Vehicle *vehicle = entity_find_vehicle(store, id);
+    int node_index = graph_find_node(graph, node_id);
 
-    if (graph == NULL || graph_find_node(graph, node_id) < 0 ||
+    if (graph == NULL || node_index < 0 ||
+        graph->nodes[node_index].type != GRAPH_NODE_VEHICLE_POINT ||
         vehicle == NULL || vehicle->request != NULL ||
         (vehicle->state != VEHICLE_IDLE && vehicle->state != VEHICLE_FINISHED) ||
         battery_percent < 0.0 || battery_percent > 100.0 ||
@@ -206,14 +212,14 @@ int entity_remove_vehicle(EntityStore *store, int id)
 }
 
 /* 创建并添加一个充电站。 */
-int entity_add_station(EntityStore *store, const Graph *graph,
-                       int id, int node_id,
-                       const char *name)
+int entity_add_station(EntityStore *store, const Graph *graph,int id, int node_id,const char *name)
 {
     Station *station;
+    int node_index = graph_find_node(graph, node_id);
 
     if (store == NULL || graph == NULL ||
-        graph_find_node(graph, node_id) < 0 ||
+        node_index < 0 ||
+        graph->nodes[node_index].type != GRAPH_NODE_STATION_POINT ||
         name == NULL || id < 0 ||
         store->station_count >= MAX_STATIONS) {
         return -1;
@@ -264,8 +270,10 @@ int entity_update_station(EntityStore *store, const Graph *graph,
                           const char *name)
 {
     Station *station = entity_find_station(store, id);
+    int node_index = graph_find_node(graph, node_id);
 
-    if (graph == NULL || graph_find_node(graph, node_id) < 0 ||
+    if (graph == NULL || node_index < 0 ||
+        graph->nodes[node_index].type != GRAPH_NODE_STATION_POINT ||
         station == NULL || name == NULL || station->queue_size != 0 ||
         station_is_in_use(store, id)) {
         return -1;
@@ -294,9 +302,8 @@ int entity_remove_station(EntityStore *store, int id)
     return 0;
 }
 
-/* 删除没有被车辆或充电站引用的道路节点。 */
-int entity_remove_graph_node(Graph *graph, const EntityStore *store,
-                             int node_id)
+/* 删除没有被车辆或充电站引用的道路节点。先检查是否被使用，最后才删除 */
+int entity_remove_graph_node(Graph *graph, const EntityStore *store,int node_id)
 {
     int i;
 

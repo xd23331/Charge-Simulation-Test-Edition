@@ -91,5 +91,5 @@ int entity_unregister_request(EntityStore *store, int request_id);
 /* 释放仓库拥有的所有实体和索引节点。 */
 void entity_free(EntityStore *store);
 
-#endif
+#endif 
 

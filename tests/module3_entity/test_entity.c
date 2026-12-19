@@ -14,10 +14,14 @@ int main(void)
 
     graph_init(&graph);
     entity_init(&store);
-    assert(graph_add_node(&graph, 10, 0, 0) == 0);
-    assert(graph_add_node(&graph, 11, 1, 0) == 0);
-    assert(graph_add_node(&graph, 20, 2, 0) == 0);
-    assert(graph_add_node(&graph, 21, 3, 0) == 0);
+    assert(graph_add_typed_node(&graph, 10, 0, 0,
+                                GRAPH_NODE_VEHICLE_POINT) == 0);
+    assert(graph_add_typed_node(&graph, 11, 1, 0,
+                                GRAPH_NODE_VEHICLE_POINT) == 0);
+    assert(graph_add_typed_node(&graph, 20, 2, 0,
+                                GRAPH_NODE_STATION_POINT) == 0);
+    assert(graph_add_typed_node(&graph, 21, 3, 0,
+                                GRAPH_NODE_STATION_POINT) == 0);
     assert(graph_add_node(&graph, 30, 4, 0) == 0);
     assert(entity_add_vehicle(&store, &graph, 1, 99,
                               30, 80, 60, 2) != 0);

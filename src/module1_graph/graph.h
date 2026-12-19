@@ -3,19 +3,37 @@
 
 #include "../common/model.h"
 
-/* 道路边，记录终点、距离和预计通行时间。 */
+/* 道路等级，用于区分导航地图中的道路层次。 */
+typedef enum {
+    ROAD_LOCAL,
+    ROAD_SECONDARY,
+    ROAD_ARTERIAL,
+    ROAD_EXPRESSWAY,
+    ROAD_ACCESS
+} RoadLevel;
+
+/* 道路边，记录终点、距离、通行时间和道路等级。 */
 typedef struct Edge {
     int to_index;
     double distance_km;
     double travel_minutes;
+    RoadLevel level;
     struct Edge *next;
 } Edge;
 
-/* 道路节点，保存编号、绘图坐标和邻接边。 */
+/* 图节点类型，用于区分路口和道路旁的附属位置。 */
+typedef enum {
+    GRAPH_NODE_JUNCTION,
+    GRAPH_NODE_VEHICLE_POINT,
+    GRAPH_NODE_STATION_POINT
+} GraphNodeType;
+
+/* 图节点，保存编号、类型、绘图坐标和邻接边。 */
 typedef struct {
     int id;
     double x;
     double y;
+    GraphNodeType type;
     Edge *edges;
 } GraphNode;
 
@@ -48,6 +66,10 @@ void graph_init(Graph *graph);
 /* 添加一个道路节点，成功返回0。 */
 int graph_add_node(Graph *graph, int id, double x, double y);
 
+/* 添加指定类型的图节点，成功返回0。 */
+int graph_add_typed_node(Graph *graph, int id, double x, double y,
+                         GraphNodeType type);
+
 /* 修改道路节点的绘图坐标。 */
 int graph_update_node(Graph *graph, int id, double x, double y);
 
@@ -57,6 +79,11 @@ int graph_remove_node(Graph *graph, int id);
 /* 添加一条单向道路，成功返回0。 */
 int graph_add_edge(Graph *graph, int from_id, int to_id,
                    double distance_km, double travel_minutes);
+
+/* 添加一条带道路等级的单向道路。 */
+int graph_add_typed_edge(Graph *graph, int from_id, int to_id,
+                         double distance_km, double travel_minutes,
+                         RoadLevel level);
 
 /* 修改一条已有道路的距离和通行时间。 */
 int graph_update_edge(Graph *graph, int from_id, int to_id,

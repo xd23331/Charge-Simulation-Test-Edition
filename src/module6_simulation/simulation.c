@@ -1,26 +1,30 @@
 #include "simulation.h"
-
 #include "../module2_scheduler/scheduler.h"
 #include "../module4_charger/charger.h"
-
 #include <stdlib.h>
 
 /* 更新已经到达所选站点的车辆。 */
 static void update_arrivals(Simulation *simulation)
 {
     int i;
-
     for (i = 0; i < simulation->store->vehicle_count; ++i) {
-        Vehicle *vehicle = entity_find_vehicle(
-            simulation->store, simulation->store->vehicle_ids[i]);
+        Vehicle *vehicle = entity_find_vehicle(simulation->store, simulation->store->vehicle_ids[i]);
         if (vehicle != NULL && vehicle->state == VEHICLE_TRAVELING &&
             vehicle->arrival_time <= simulation->current_time) {
             ChargeRequest *request = vehicle->request;
-            vehicle->node_id = request->station->node_id;
-            if (scheduler_push(request->station, request,
-                               simulation->current_time) == 0) {
+            double old_battery;
+
+            if (request == NULL || request->station == NULL) {
+                continue;
+            }
+            old_battery = vehicle->battery_percent;
+            vehicle->battery_percent = request->arrival_battery_percent;
+            if (scheduler_push(request->station, request,simulation->current_time) == 0) {
+                vehicle->node_id = request->station->node_id;
                 request->state = REQUEST_WAITING;
                 vehicle->state = VEHICLE_WAITING;
+            } else {
+                vehicle->battery_percent = old_battery;
             }
         }
     }
@@ -30,10 +34,8 @@ static void update_arrivals(Simulation *simulation)
 static void update_charging(Simulation *simulation)
 {
     int i;
-
     for (i = 0; i < simulation->store->station_count; ++i) {
-        Station *station = entity_find_station(
-            simulation->store, simulation->store->station_ids[i]);
+        Station *station = entity_find_station(simulation->store, simulation->store->station_ids[i]);
         Charger *charger = station == NULL ? NULL : station->chargers;
 
         while (charger != NULL) {
@@ -62,11 +64,10 @@ static void assign_station(Simulation *simulation, Station *station)
     }
 }
 
-/* 为所有站点执行一次等待车辆分配。 */
+/* 为所有站点执行一次等待车辆分配空闲充电桩。 */
 static void assign_waiting(Simulation *simulation)
 {
     int i;
-
     for (i = 0; i < simulation->store->station_count; ++i) {
         Station *station = entity_find_station(
             simulation->store, simulation->store->station_ids[i]);
@@ -77,11 +78,9 @@ static void assign_waiting(Simulation *simulation)
 }
 
 /* 初始化仿真环境。 */
-int simulation_init(Simulation *simulation, Graph *graph,
-                    EntityStore *store, double step_minutes)
+int simulation_init(Simulation *simulation, Graph *graph,EntityStore *store, double step_minutes)
 {
-    if (simulation == NULL || graph == NULL || store == NULL ||
-        step_minutes <= 0.0) {
+    if (simulation == NULL || graph == NULL || store == NULL ||step_minutes <= 0.0) {
         return -1;
     }
     simulation->graph = graph;
@@ -92,9 +91,9 @@ int simulation_init(Simulation *simulation, Graph *graph,
     return 0;
 }
 
-/* 根据一条推荐结果提交车辆充电请求。 */
-int simulation_submit(Simulation *simulation, int vehicle_id,
-                      const Recommendation *recommendation)
+/* 根据一条推荐结果提交车辆充电请求。(核心) 
+此时已经计算好车辆到达充电站时的电量和所需充电电量*/
+int simulation_submit(Simulation *simulation, int vehicle_id,const Recommendation *recommendation)
 {
     Vehicle *vehicle;
     Station *station;
@@ -103,93 +102,45 @@ int simulation_submit(Simulation *simulation, int vehicle_id,
     double arrival_energy;
     double target_energy;
 
-    if (simulation == NULL || recommendation == NULL ||
-        !recommendation->valid) {
+    if (simulation == NULL || recommendation == NULL ||!recommendation->valid) {
         return -1;
     }
     vehicle = entity_find_vehicle(simulation->store, vehicle_id);
-    station = entity_find_station(simulation->store,
-                                  recommendation->station_id);
-    if (vehicle == NULL || station == NULL ||
-        (vehicle->state != VEHICLE_IDLE &&
-         vehicle->state != VEHICLE_FINISHED)) {
+    station = entity_find_station(simulation->store,recommendation->station_id);
+    if (vehicle == NULL || station == NULL ||(vehicle->state != VEHICLE_IDLE && vehicle->state != VEHICLE_FINISHED)) {
         return -1;
     }
-
-    current_energy = vehicle->capacity_kwh
-                   * vehicle->battery_percent / 100.0;
+    current_energy = vehicle->capacity_kwh * vehicle->battery_percent / 100.0;
     arrival_energy = current_energy - recommendation->travel_energy_kwh;
+
     if (arrival_energy < 0.0) {
         return -1;
     }
-
     request = (ChargeRequest *)calloc(1, sizeof(ChargeRequest));
     if (request == NULL) {
         return -1;
     }
-    target_energy = vehicle->capacity_kwh
-                  * vehicle->target_percent / 100.0;
+    target_energy = vehicle->capacity_kwh * vehicle->target_percent / 100.0;
     request->id = simulation->next_request_id++;
     request->vehicle = vehicle;
     request->station = station;
     request->request_time = simulation->current_time;
-    request->arrival_time = simulation->current_time
-                          + recommendation->travel_minutes;
+    request->arrival_time = simulation->current_time+ recommendation->travel_minutes;
+    request->arrival_battery_percent = arrival_energy / vehicle->capacity_kwh * 100.0;
     request->needed_kwh = target_energy - arrival_energy;
     if (request->needed_kwh < 0.0) {
         request->needed_kwh = 0.0;
     }
     request->sequence = request->id;
     request->state = REQUEST_TRAVELING;
-    request->travel_energy_kwh = recommendation->travel_energy_kwh;
-
     if (entity_register_request(simulation->store, request) != 0) {
         free(request);
         return -1;
     }
-
-    vehicle->battery_percent = arrival_energy / vehicle->capacity_kwh * 100.0;
     vehicle->state = VEHICLE_TRAVELING;
     vehicle->station_id = station->id;
     vehicle->arrival_time = request->arrival_time;
     vehicle->request = request;
-    return 0;
-}
-
-/* 取消仍在行驶或等待中的充电请求。 */
-int simulation_cancel(Simulation *simulation, int request_id)
-{
-    ChargeRequest *request;
-    Vehicle *vehicle;
-
-    if (simulation == NULL || simulation->store == NULL) {
-        return -1;
-    }
-    request = entity_find_request(simulation->store, request_id);
-    if (request == NULL || request->state == REQUEST_CHARGING) {
-        return -1;
-    }
-    vehicle = request->vehicle;
-    if (request->state == REQUEST_WAITING &&
-        scheduler_remove(request->station, request_id,
-                         simulation->current_time) == NULL) {
-        return -1;
-    }
-    if (request->state == REQUEST_TRAVELING) {
-        vehicle->battery_percent += request->travel_energy_kwh
-                                  / vehicle->capacity_kwh * 100.0;
-        if (vehicle->battery_percent > 100.0) {
-            vehicle->battery_percent = 100.0;
-        }
-    }
-
-    entity_unregister_request(simulation->store, request_id);
-    vehicle->request = NULL;
-    vehicle->state = VEHICLE_IDLE;
-    vehicle->station_id = -1;
-    vehicle->charger_id = -1;
-    vehicle->arrival_time = 0.0;
-    free(request);
     return 0;
 }
 
@@ -221,8 +172,7 @@ int simulation_break_charger(Simulation *simulation, int charger_id)
     request->state = REQUEST_WAITING;
     request->vehicle->state = VEHICLE_WAITING;
     request->vehicle->charger_id = -1;
-    if (scheduler_push(request->station, request,
-                       simulation->current_time) != 0) {
+    if (scheduler_push(request->station, request, simulation->current_time) != 0) {
         return -1;
     }
     return 0;
@@ -266,8 +216,7 @@ void simulation_reset(Simulation *simulation)
         return;
     }
     for (i = 0; i < simulation->store->station_count; ++i) {
-        Station *station = entity_find_station(
-            simulation->store, simulation->store->station_ids[i]);
+        Station *station = entity_find_station(simulation->store, simulation->store->station_ids[i]);
         Charger *charger = station == NULL ? NULL : station->chargers;
         if (station != NULL) {
             station->queue_size = 0;
@@ -280,12 +229,10 @@ void simulation_reset(Simulation *simulation)
         }
     }
     for (i = 0; i < simulation->store->vehicle_count; ++i) {
-        Vehicle *vehicle = entity_find_vehicle(
-            simulation->store, simulation->store->vehicle_ids[i]);
+        Vehicle *vehicle = entity_find_vehicle(simulation->store, simulation->store->vehicle_ids[i]);
         if (vehicle != NULL) {
             if (vehicle->request != NULL) {
-                entity_unregister_request(simulation->store,
-                                          vehicle->request->id);
+                entity_unregister_request(simulation->store,vehicle->request->id);
             }
             free(vehicle->request);
             vehicle->request = NULL;
@@ -325,37 +272,33 @@ int simulation_has_active(const Simulation *simulation)
 /* 返回仿真中的车辆数量。 */
 int simulation_vehicle_count(const Simulation *simulation)
 {
-    return simulation == NULL || simulation->store == NULL
-         ? 0 : simulation->store->vehicle_count;
+    return simulation == NULL || simulation->store == NULL? 0 : simulation->store->vehicle_count;
 }
 
-/* 按顺序返回只读车辆数据。 */
+/* 返回实体仓库中第 index 个车辆的只读数据 */
 const Vehicle *simulation_vehicle_at(const Simulation *simulation, int index)
 {
     if (simulation == NULL || simulation->store == NULL || index < 0 ||
         index >= simulation->store->vehicle_count) {
         return NULL;
     }
-    return entity_find_vehicle(simulation->store,
-                               simulation->store->vehicle_ids[index]);
+    return entity_find_vehicle(simulation->store,simulation->store->vehicle_ids[index]);
 }
 
 /* 返回仿真中的站点数量。 */
 int simulation_station_count(const Simulation *simulation)
 {
-    return simulation == NULL || simulation->store == NULL
-         ? 0 : simulation->store->station_count;
+    return simulation == NULL || simulation->store == NULL? 0 : simulation->store->station_count;
 }
 
-/* 按顺序返回只读站点数据。 */
+/* 根据站点编号数组下标返回只读站点数据。 */
 const Station *simulation_station_at(const Simulation *simulation, int index)
 {
     if (simulation == NULL || simulation->store == NULL || index < 0 ||
         index >= simulation->store->station_count) {
         return NULL;
     }
-    return entity_find_station(simulation->store,
-                               simulation->store->station_ids[index]);
+    return entity_find_station(simulation->store,simulation->store->station_ids[index]);
 }
 
 /* 返回指定站点的充电桩数量。 */
@@ -381,8 +324,7 @@ int simulation_charger_count(const Simulation *simulation, int station_id)
 }
 
 /* 按链表顺序返回指定站点中的只读充电桩。 */
-const Charger *simulation_charger_at(const Simulation *simulation,
-                                     int station_id, int index)
+const Charger *simulation_charger_at(const Simulation *simulation,int station_id, int index)
 {
     const Station *station;
     const Charger *charger;
@@ -414,9 +356,8 @@ int simulation_waiting_count(const Simulation *simulation, int station_id)
     return station == NULL ? 0 : station->queue_size;
 }
 
-/* 按堆数组顺序返回指定站点中的只读等待车辆。 */
-const Vehicle *simulation_waiting_vehicle_at(const Simulation *simulation,
-                                             int station_id, int index)
+/* 按堆数组顺序返回指定站点中的第index个等待车辆。 */
+const Vehicle *simulation_waiting_vehicle_at(const Simulation *simulation, int station_id, int index)
 {
     const Station *station;
 
@@ -424,8 +365,7 @@ const Vehicle *simulation_waiting_vehicle_at(const Simulation *simulation,
         return NULL;
     }
     station = entity_find_station(simulation->store, station_id);
-    if (station == NULL || index >= station->queue_size ||
-        station->queue[index] == NULL) {
+    if (station == NULL || index >= station->queue_size ||station->queue[index] == NULL) {
         return NULL;
     }
     return station->queue[index]->vehicle;
@@ -434,19 +374,16 @@ const Vehicle *simulation_waiting_vehicle_at(const Simulation *simulation,
 /* 返回当前仍然有效的充电请求数量。 */
 int simulation_request_count(const Simulation *simulation)
 {
-    return simulation == NULL || simulation->store == NULL
-         ? 0 : simulation->store->request_count;
+    return simulation == NULL || simulation->store == NULL? 0 : simulation->store->request_count;
 }
 
-/* 按编号列表顺序返回一条只读充电请求。 */
-const ChargeRequest *simulation_request_at(const Simulation *simulation,
-                                           int index)
+/* 按编号列表顺序返回第index个只读充电请求。 */
+const ChargeRequest *simulation_request_at(const Simulation *simulation,int index)
 {
     if (simulation == NULL || simulation->store == NULL || index < 0 ||
         index >= simulation->store->request_count) {
         return NULL;
     }
-    return entity_find_request(
-        simulation->store, simulation->store->request_ids[index]);
+    return entity_find_request(simulation->store, simulation->store->request_ids[index]);
 }
 

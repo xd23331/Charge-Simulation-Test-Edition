@@ -15,8 +15,11 @@ int main(void)
 
     graph_init(&graph);
     entity_init(&store);
-    assert(graph_add_node(&graph, 1, 0, 0) == 0);
-    assert(entity_add_station(&store, &graph, 101, 1, "Station") == 0);
+    assert(graph_add_typed_node(&graph, 1, 0, 0,
+                                GRAPH_NODE_VEHICLE_POINT) == 0);
+    assert(graph_add_typed_node(&graph, 2, 1, 0,
+                                GRAPH_NODE_STATION_POINT) == 0);
+    assert(entity_add_station(&store, &graph, 101, 2, "Station") == 0);
     assert(entity_add_vehicle(&store, &graph, 201, 1,
                               20, 80, 60, 2) == 0);
     assert(charger_add(&store, 101, 1001, 60, CHARGER_FREE) == 0);

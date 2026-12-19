@@ -20,8 +20,7 @@ static const char *vehicle_state_name(VehicleState state)
 }
 
 /* 输出一辆车的全部站点推荐结果。 */
-static void print_recommendations(const Vehicle *vehicle,
-                                  const RecommendationList *list)
+static void print_recommendations(const Vehicle *vehicle, const RecommendationList *list)
 {
     int i;
 
@@ -46,15 +45,16 @@ static void submit_demo_requests(Simulation *simulation)
     int i;
 
     for (i = 0; i < simulation->store->vehicle_count; ++i) {
-        Vehicle *vehicle = entity_find_vehicle(
-            simulation->store, simulation->store->vehicle_ids[i]);
+        Vehicle *vehicle = entity_find_vehicle(simulation->store, simulation->store->vehicle_ids[i]);
         RecommendationList list;
         const Recommendation *best;
 
         if (vehicle == NULL || vehicle->state != VEHICLE_IDLE) {
             continue;
         }
-        recommend_all(simulation->graph, simulation->store, vehicle, &list);
+
+        recommend_all(simulation->graph, simulation->store, vehicle,
+                      simulation->current_time, &list);
         print_recommendations(vehicle, &list);
         best = recommend_best(&list);
         if (best != NULL) {
@@ -71,8 +71,7 @@ static void print_status(const Simulation *simulation)
 
     printf("\nTime %.0f minutes\n", simulation->current_time);
     for (i = 0; i < simulation->store->vehicle_count; ++i) {
-        Vehicle *vehicle = entity_find_vehicle(
-            simulation->store, simulation->store->vehicle_ids[i]);
+        Vehicle *vehicle = entity_find_vehicle(simulation->store, simulation->store->vehicle_ids[i]);
         if (vehicle != NULL) {
             printf("  Vehicle %d: %-10s battery %.1f%%\n",
                    vehicle->id, vehicle_state_name(vehicle->state),
@@ -99,9 +98,9 @@ int main(void)
 
     graph_init(&graph);
     entity_init(&store);
+
     if (fileio_load_all(&graph, &store, &files, &error) != 0) {
-        printf("Load failed: %s line %d, %s\n",
-               error.file, error.line, error.message);
+        printf("Load failed: %s line %d, %s\n",error.file, error.line, error.message);
         graph_free(&graph);
         entity_free(&store);
         return 1;
@@ -114,6 +113,7 @@ int main(void)
 
     submit_demo_requests(&simulation);
     print_status(&simulation);
+    
     while (simulation_has_active(&simulation) && steps < 500) {
         simulation_step(&simulation);
         ++steps;

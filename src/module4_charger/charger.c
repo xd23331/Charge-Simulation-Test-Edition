@@ -1,10 +1,10 @@
 #include "charger.h"
-
 #include <stdlib.h>
 
-/* 在指定站点添加一个充电桩。 */
-int charger_add(EntityStore *store, int station_id, int charger_id,
-                double power_kw, ChargerState state)
+/* 在指定站点添加一个充电桩。
+检验数据->检查站点是否存在->填写数据->充电桩查重编号->头插法 */
+int charger_add(EntityStore *store, int station_id,
+                 int charger_id,double power_kw, ChargerState state)
 {
     Station *station;
     Charger *charger;
@@ -36,7 +36,8 @@ int charger_add(EntityStore *store, int station_id, int charger_id,
     return 0;
 }
 
-/* 从指定站点删除一个未使用的充电桩。 */
+/* 从指定站点删除一个未使用的充电桩。
+检验充电站是否存在->检验充电桩是否存在且未被使用->执行删除操作,同步删除数组编号*/
 int charger_remove(EntityStore *store, int station_id, int charger_id)
 {
     Station *station;
@@ -88,7 +89,8 @@ Charger *charger_find_free(Station *station)
     return NULL;
 }
 
-/* 修改充电桩的基础状态，并将其作为以后重置时的初始状态。 */
+/* 修改充电桩的基础状态，并将其作为以后重置时的初始状态。 
+只允许将状态修改为空闲或故障 */
 int charger_set_state(Charger *charger, ChargerState state)
 {
     if (charger == NULL || charger->state == CHARGER_BUSY ||
@@ -126,7 +128,7 @@ int charger_assign(Charger *charger, ChargeRequest *request)
     return 0;
 }
 
-/* 推进充电进度，完成时返回1。 */
+/* 推进充电进度minutes分钟，完成时返回1，末尾判断是为了防止浮点数精度问题。 */
 int charger_update(Charger *charger, double minutes)
 {
     ChargeRequest *request;
@@ -149,8 +151,7 @@ int charger_update(Charger *charger, double minutes)
     if (vehicle->battery_percent > vehicle->target_percent) {
         vehicle->battery_percent = vehicle->target_percent;
     }
-    charger->remaining_minutes = request->needed_kwh
-                               / charger->power_kw * 60.0;
+    charger->remaining_minutes = request->needed_kwh / charger->power_kw * 60.0;
     return request->needed_kwh <= 0.000001;
 }
 
@@ -160,8 +161,7 @@ int charger_finish(EntityStore *store, Charger *charger)
     ChargeRequest *request;
     Vehicle *vehicle;
 
-    if (store == NULL || charger == NULL || charger->state != CHARGER_BUSY ||
-        charger->request == NULL) {
+    if (store == NULL || charger == NULL || charger->state != CHARGER_BUSY ||charger->request == NULL) {
         return -1;
     }
     request = charger->request;

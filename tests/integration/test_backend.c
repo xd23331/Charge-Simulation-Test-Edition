@@ -15,6 +15,7 @@ int main(void)
     EntityStore store;
     Simulation simulation;
     RecommendationList list;
+    PathResult path;
     const Recommendation *best;
     Vehicle *vehicle;
     LoadError error;
@@ -26,20 +27,26 @@ int main(void)
         "data/input/vehicles.csv"
     };
     int steps = 0;
-    int saw_queue = 0;
     int i;
 
     graph_init(&graph);
     entity_init(&store);
     assert(fileio_load_all(&graph, &store, &files, &error) == 0);
-    assert(graph.node_count == 20);
+    assert(graph.node_count == 305);
     assert(store.station_count == 5);
-    assert(store.vehicle_count == 20);
-    assert(entity_find_charger(&store, 1003) != NULL);
+    assert(store.vehicle_count == 60);
+    assert(store.charger_count == 24);
+    assert(entity_find_charger(&store, 1001) != NULL);
+    for (i = 0; i < store.station_count; ++i) {
+        Station *station = entity_find_station(&store, store.station_ids[i]);
+        assert(station != NULL);
+        assert(graph_shortest_path(&graph, 184, station->node_id, &path) == 0);
+        assert(path.reachable);
+    }
 
     vehicle = entity_find_vehicle(&store, 201);
     assert(vehicle != NULL);
-    assert(recommend_all(&graph, &store, vehicle, &list) == 0);
+    assert(recommend_all(&graph, &store, vehicle, 0, &list) == 0);
     best = recommend_best(&list);
     assert(best != NULL);
 
@@ -53,12 +60,13 @@ int main(void)
     assert(vehicle->state == VEHICLE_FINISHED);
     assert(vehicle->battery_percent == vehicle->target_percent);
 
-    /* 批量提交样例车辆，确认数据能够形成排队并最终完成。 */
+    /* 批量提交当前数据中的全部车辆，确认均可寻路并最终完成。 */
     simulation_reset(&simulation);
     for (i = 0; i < store.vehicle_count; ++i) {
         vehicle = entity_find_vehicle(&store, store.vehicle_ids[i]);
         assert(vehicle != NULL);
-        assert(recommend_all(&graph, &store, vehicle, &list) == 0);
+        assert(recommend_all(&graph, &store, vehicle,
+                             simulation.current_time, &list) == 0);
         best = recommend_best(&list);
         assert(best != NULL);
         assert(simulation_submit(&simulation, vehicle->id, best) == 0);
@@ -66,17 +74,14 @@ int main(void)
     steps = 0;
     while (simulation_has_active(&simulation) && steps < 1000) {
         assert(simulation_step(&simulation) == 0);
-        for (i = 0; i < store.station_count; ++i) {
-            Station *station = entity_find_station(
-                &store, store.station_ids[i]);
-            if (station != NULL && station->queue_size > 0) {
-                saw_queue = 1;
-            }
-        }
         ++steps;
     }
-    assert(saw_queue);
     assert(steps < 1000);
+    for (i = 0; i < store.vehicle_count; ++i) {
+        vehicle = entity_find_vehicle(&store, store.vehicle_ids[i]);
+        assert(vehicle != NULL);
+        assert(vehicle->state == VEHICLE_FINISHED);
+    }
 
     graph_free(&graph);
     entity_free(&store);

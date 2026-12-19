@@ -5,6 +5,7 @@
 #include "../../src/module6_simulation/simulation.h"
 
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 
 /* 测试完整仿真流程和重置功能。 */
@@ -14,15 +15,18 @@ int main(void)
     EntityStore store;
     Simulation simulation;
     RecommendationList list;
+    const Recommendation *best;
     Vehicle *vehicle;
-    int request_id;
+    double arrival_battery;
     double battery_before;
     int steps = 0;
 
     graph_init(&graph);
     entity_init(&store);
-    assert(graph_add_node(&graph, 1, 0, 0) == 0);
-    assert(graph_add_node(&graph, 2, 1, 0) == 0);
+    assert(graph_add_typed_node(&graph, 1, 0, 0,
+                                GRAPH_NODE_VEHICLE_POINT) == 0);
+    assert(graph_add_typed_node(&graph, 2, 1, 0,
+                                GRAPH_NODE_STATION_POINT) == 0);
     assert(graph_add_edge(&graph, 1, 2, 2, 2) == 0);
     assert(entity_add_station(&store, &graph, 10, 2, "Station") == 0);
     assert(charger_add(&store, 10, 100, 60, CHARGER_FREE) == 0);
@@ -31,24 +35,31 @@ int main(void)
                               20, 80, 60, 2) == 0);
 
     vehicle = entity_find_vehicle(&store, 1);
-    assert(recommend_all(&graph, &store, vehicle, &list) == 0);
+    assert(recommend_all(&graph, &store, vehicle, 0, &list) == 0);
     assert(simulation_init(&simulation, &graph, &store, 1) == 0);
     assert(simulation_charger_count(&simulation, 10) == 2);
     assert(simulation_charger_at(&simulation, 10, 0) != NULL);
     assert(simulation_charger_at(&simulation, 10, 2) == NULL);
-    assert(simulation_submit(&simulation, 1, recommend_best(&list)) == 0);
+    best = recommend_best(&list);
+    assert(best != NULL);
+    arrival_battery = best->arrival_battery_percent;
+    assert(simulation_submit(&simulation, 1, best) == 0);
     assert(simulation_request_count(&simulation) == 1);
     assert(simulation_request_at(&simulation, 0) == vehicle->request);
-    request_id = vehicle->request->id;
-    assert(entity_find_request(&store, request_id) != NULL);
-    assert(simulation_cancel(&simulation, request_id) == 0);
-    assert(vehicle->state == VEHICLE_IDLE && store.request_count == 0);
+    assert(entity_find_request(&store, vehicle->request->id) != NULL);
 
-    assert(simulation_submit(&simulation, 1, recommend_best(&list)) == 0);
-    while (vehicle->state != VEHICLE_CHARGING && steps++ < 10) {
-        simulation_step(&simulation);
-    }
+    /* 提交和行驶途中保持出发电量，到站时再一次性扣除耗电。 */
+    assert(fabs(vehicle->battery_percent - 20.0) < 0.000001);
+    assert(fabs(vehicle->request->arrival_battery_percent
+                - arrival_battery) < 0.000001);
+    simulation_step(&simulation);
+    ++steps;
+    assert(vehicle->state == VEHICLE_TRAVELING);
+    assert(fabs(vehicle->battery_percent - 20.0) < 0.000001);
+    simulation_step(&simulation);
+    ++steps;
     assert(vehicle->state == VEHICLE_CHARGING);
+    assert(fabs(vehicle->battery_percent - arrival_battery) < 0.000001);
     battery_before = vehicle->battery_percent;
     simulation_step(&simulation);
     assert(vehicle->battery_percent > battery_before);

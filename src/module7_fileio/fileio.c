@@ -42,14 +42,18 @@ static int load_nodes(Graph *graph, const char *filename, LoadError *error)
     }
     while (fgets(line, sizeof(line), file) != NULL) {
         int id;
+        int type = GRAPH_NODE_JUNCTION;
         double x;
         double y;
+        int fields;
         ++line_number;
         if (line_number == 1 || line_is_empty(line)) {
             continue;
         }
-        if (sscanf(line, "%d,%lf,%lf", &id, &x, &y) != 3 ||
-            graph_add_node(graph, id, x, y) != 0) {
+        fields = sscanf(line, "%d,%lf,%lf,%d", &id, &x, &y, &type);
+        if ((fields != 3 && fields != 4) ||
+            graph_add_typed_node(graph, id, x, y,
+                                 (GraphNodeType)type) != 0) {
             set_error(error, filename, line_number, "invalid node data");
             fclose(file);
             return -1;
@@ -74,16 +78,22 @@ static int load_roads(Graph *graph, const char *filename, LoadError *error)
         int from;
         int to;
         int two_way;
+        int level = ROAD_LOCAL;
+        int fields;
         double distance;
         double minutes;
         ++line_number;
         if (line_number == 1 || line_is_empty(line)) {
             continue;
         }
-        if (sscanf(line, "%d,%d,%lf,%lf,%d", &from, &to, &distance,
-                   &minutes, &two_way) != 5 ||
-            graph_add_edge(graph, from, to, distance, minutes) != 0 ||
-            (two_way && graph_add_edge(graph, to, from, distance, minutes) != 0)) {
+        fields = sscanf(line, "%d,%d,%lf,%lf,%d,%d", &from, &to,
+                        &distance, &minutes, &two_way, &level);
+        if ((fields != 5 && fields != 6) ||
+            graph_add_typed_edge(graph, from, to, distance, minutes,
+                                 (RoadLevel)level) != 0 ||
+            (two_way && graph_add_typed_edge(graph, to, from, distance,
+                                             minutes,
+                                             (RoadLevel)level) != 0)) {
             set_error(error, filename, line_number, "invalid road data");
             fclose(file);
             return -1;
@@ -240,10 +250,11 @@ static int save_nodes(const Graph *graph, const char *filename)
     if (file == NULL) {
         return -1;
     }
-    fprintf(file, "id,x,y\n");
+    fprintf(file, "id,x,y,type\n");
     for (i = 0; i < graph->node_count; ++i) {
-        fprintf(file, "%d,%.2f,%.2f\n", graph->nodes[i].id,
-                graph->nodes[i].x, graph->nodes[i].y);
+        fprintf(file, "%d,%.2f,%.2f,%d\n", graph->nodes[i].id,
+                graph->nodes[i].x, graph->nodes[i].y,
+                graph->nodes[i].type);
     }
     fclose(file);
     return 0;
@@ -258,14 +269,14 @@ static int save_roads(const Graph *graph, const char *filename)
     if (file == NULL) {
         return -1;
     }
-    fprintf(file, "from,to,distance_km,travel_minutes,two_way\n");
+    fprintf(file, "from,to,distance_km,travel_minutes,two_way,road_level\n");
     for (i = 0; i < graph->node_count; ++i) {
         const Edge *edge = graph->nodes[i].edges;
         while (edge != NULL) {
-            fprintf(file, "%d,%d,%.3f,%.3f,0\n",
+            fprintf(file, "%d,%d,%.3f,%.3f,0,%d\n",
                     graph->nodes[i].id,
                     graph->nodes[edge->to_index].id,
-                    edge->distance_km, edge->travel_minutes);
+                    edge->distance_km, edge->travel_minutes, edge->level);
             edge = edge->next;
         }
     }

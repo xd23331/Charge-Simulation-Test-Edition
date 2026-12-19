@@ -1,7 +1,6 @@
 id,node_id,name
-101,5,East Station
-102,8,Central Station
-103,16,West Station
-104,19,South Station
-105,2,North Station
-
+101,501,东郊充电站
+102,502,西城充电站
+103,503,中心公共充电站
+104,504,高铁南站充电站
+105,505,老城区充电站

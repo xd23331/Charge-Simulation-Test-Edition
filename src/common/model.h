@@ -1,13 +1,14 @@
 #ifndef MODEL_H
 #define MODEL_H
 
+/* 常量限制车辆、站点、充电桩、请求和道路节点的最大数量 */
 #define NAME_LEN 64
 #define MAX_VEHICLES 100
 #define MAX_STATIONS 30
 #define MAX_CHARGERS 100
 #define MAX_REQUESTS 200
-#define MAX_GRAPH_NODES 100
-#define MAX_PATH_NODES 100
+#define MAX_GRAPH_NODES 2048
+#define MAX_PATH_NODES 2048
 
 /* 车辆在仿真过程中的状态。 */
 typedef enum {
@@ -61,10 +62,10 @@ struct ChargeRequest {
     Station *station;
     double request_time;
     double arrival_time;
+    double arrival_battery_percent;
     double wait_time;
     double priority;
     double needed_kwh;
-    double travel_energy_kwh;
     int sequence;
     RequestState state;
 };

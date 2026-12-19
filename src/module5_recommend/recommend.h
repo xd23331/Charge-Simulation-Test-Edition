@@ -30,7 +30,8 @@ typedef struct {
 
 /* 计算一辆车到所有充电站的推荐结果。 */
 int recommend_all(const Graph *graph, const EntityStore *store,
-                  const Vehicle *vehicle, RecommendationList *list);
+                  const Vehicle *vehicle, double current_time,
+                  RecommendationList *list);
 
 /* 返回列表中排名最高的有效推荐，没有结果时返回NULL。 */
 const Recommendation *recommend_best(const RecommendationList *list);
